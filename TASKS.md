@@ -160,11 +160,11 @@ O front já está com o fluxo completo no mock: o contrato é `front/lib/service
 
 - [x] **"Chamado" → "Ordem de serviço"** em tudo: model `Ordem` (tabela `ordens_servico`), rotas `/api/ordens`, enums `StatusOrdem`, campos `ordem_id`, docs e diagrama
 - [x] **Perfil por vínculo:** tirar `usuarios.perfil`; `vinculos_condominio` ganha `perfil` (SINDICO/FISCAL/ZELADOR, um por condomínio); `usuarios.administradora boolean`; `usuarios.ativo`. `GET /me` devolve `{ administradora, vinculos[{ condominio, perfil }], condominiosAdministrados?, prestador? }`
-- [x] **Perfil ativo** (Etapa 1): cabeçalho `X-Perfil` define o escopo das listagens; a autorização de cada ação continua pelo vínculo da pessoa no condomínio da OS
+- [x] **Perfil ativo** (Etapa 1): cabeçalho `X-Perfil` define o escopo das listagens; a autorização de cada ação continua pelo vínculo da pessoa no condomínio da ordem de serviço
 - [x] **Aprovador por condomínio** (coluna; validações no service da Etapa 2): `condominios.aprovador_id` (nullable = administradora aprova). Validar que é pessoa ativa vinculada; impedir desativar/desvincular quem é aprovador (409 `PESSOA_E_APROVADORA`)
 - [ ] (Etapa 6) Aprovar/reprovar por **quem é o aprovador** (não mais "SINDICO"); quando a aprovadora é a administradora, `POST /ordens/:id/aprovar` vale direto de `ABERTO`
 - [x] **Tipos de serviço** (colunas; CRUD na Etapa 2): `categorias` com `zelador_pode_abrir`, `interna`, `ativa`; CRUD `GET/POST/PATCH /categorias` (+ `?todas=1`, `GET /categorias/uso`)
-- [x] **Vários tipos por ordem de serviço:** tabela `ordem_categorias` (N:N). Mural: OS com **qualquer** tipo atendido pelo prestador
+- [x] **Vários tipos por ordem de serviço:** tabela `ordem_categorias` (N:N). Mural: ordens de serviço com **qualquer** tipo atendido pelo prestador
 - [x] **Nota fiscal** (colunas e tipo de anexo; rotas nas Etapas 4 e 6): `ordens.exige_nota_fiscal`; anexos `NOTA_FISCAL` via `POST /ordens/:id/notas-fiscais` (prestador da proposta aceita); conclusão recusa com 409 `NOTA_FISCAL_PENDENTE`
 - [x] **Comprovante de pagamento** (tipo de anexo; rota na Etapa 6): anexo `PAGAMENTO` obrigatório em `PATCH /ordens/:id/concluir` (multipart `comprovantes`); visível ao prestador
 - [x] **Pessoas** (Etapa 2): CRUD `GET/POST/PATCH /pessoas` (e-mail único, vínculos, `contaCriada` = `clerk_user_id` preenchido); soft delete

@@ -23,6 +23,11 @@ export const filtroOrdens = z.object({
   urgencia: z.enum(["NORMAL", "URGENTE"]).optional(),
   categoriaId: uuid.optional(),
   busca: z.string().trim().max(100).optional(),
+  // Paginação no servidor (tela "Ordens de serviço"). Sem `pagina`, responde o array completo
+  // (painel e telas que precisam de tudo).
+  situacao: z.enum(["todos", "urgentes", "aguardando", "recebendo", "execucao", "encerrados"]).optional(),
+  pagina: z.coerce.number().int().min(1).max(10_000).optional(),
+  porPagina: z.coerce.number().int().min(1).max(50).default(5),
 });
 export type FiltroOrdens = z.infer<typeof filtroOrdens>;
 

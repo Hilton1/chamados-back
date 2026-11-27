@@ -18,11 +18,30 @@ export async function responder(ctx: Contexto, id: string) {
 
 export const obter = responder;
 
-export async function listar(ctx: Contexto, f: FiltroOrdens) {
+const ENCERRADAS: Prisma.OrdemWhereInput = { status: { in: ["CONCLUIDO", "CANCELADO"] } };
+
+/** Situações da tela "Ordens de serviço" (mesmos filtros do front em app/(app)/ordens/page.tsx). */
+const SITUACOES = {
+  todos: {},
+  urgentes: { urgencia: "URGENTE", NOT: ENCERRADAS },
+  aguardando: { status: "AGUARDANDO_APROVACAO" },
+  recebendo: { status: "ABERTO" },
+  execucao: { status: "EM_EXECUCAO" },
+  encerrados: ENCERRADAS,
+} satisfies Record<NonNullable<FiltroOrdens["situacao"]>, Prisma.OrdemWhereInput>;
+
+/** "Prontas para decisão": abertas com proposta válida ou aguardando aprovação. */
+const PRONTAS: Prisma.OrdemWhereInput = {
+  OR: [
+    { status: "ABERTO", propostas: { some: { status: { not: "CANCELADA" } } } },
+    { status: "AGUARDANDO_APROVACAO" },
+  ],
+};
+
+function filtrosBase(ctx: Contexto, f: FiltroOrdens) {
   const filtros: Prisma.OrdemWhereInput[] = [whereGestao(ctx)];
   if (f.status) filtros.push({ status: f.status });
   if (f.urgencia) filtros.push({ urgencia: f.urgencia });
-  if (f.categoriaId) filtros.push({ categorias: { some: { categoriaId: f.categoriaId } } });
   if (f.busca) {
     const numero = /^#?\d+$/.test(f.busca) ? Number(f.busca.replace("#", "")) : undefined;
     filtros.push({
@@ -33,13 +52,52 @@ export async function listar(ctx: Contexto, f: FiltroOrdens) {
       ],
     });
   }
-  const lista = await prisma.ordem.findMany({
-    where: { AND: filtros },
-    include: INCLUDE_ORDEM,
-    // Urgentes primeiro (enum: NORMAL < URGENTE), depois as mais recentes.
-    orderBy: [{ urgencia: "desc" }, { createdAt: "desc" }],
-  });
-  return serializarOrdens(lista, visaoDe(ctx), false);
+  return filtros;
+}
+
+// Urgentes primeiro (enum: NORMAL < URGENTE), depois as mais recentes.
+const ORDEM_LISTA: Prisma.OrdemOrderByWithRelationInput[] = [{ urgencia: "desc" }, { createdAt: "desc" }];
+
+export async function listar(ctx: Contexto, f: FiltroOrdens) {
+  const base = filtrosBase(ctx, f);
+  const porCategoria: Prisma.OrdemWhereInput[] = f.categoriaId
+    ? [{ categorias: { some: { categoriaId: f.categoriaId } } }]
+    : [];
+  const situacao = SITUACOES[f.situacao ?? "todos"];
+
+  if (f.pagina === undefined) {
+    const lista = await prisma.ordem.findMany({
+      where: { AND: [...base, ...porCategoria, situacao] },
+      include: INCLUDE_ORDEM,
+      orderBy: ORDEM_LISTA,
+    });
+    return serializarOrdens(lista, visaoDe(ctx), false);
+  }
+
+  // Página + contagens por situação (para o seletor e o resumo do cabeçalho). As contagens
+  // respeitam a busca, mas não o tipo de serviço nem a situação escolhida, como a tela fazia.
+  const where: Prisma.OrdemWhereInput = { AND: [...base, ...porCategoria, situacao] };
+  const contar = (extra: Prisma.OrdemWhereInput) => prisma.ordem.count({ where: { AND: [...base, extra] } });
+  const chaves = Object.keys(SITUACOES) as (keyof typeof SITUACOES)[];
+  const [total, lista, prontas, ...porSituacao] = await Promise.all([
+    prisma.ordem.count({ where }),
+    prisma.ordem.findMany({
+      where,
+      include: INCLUDE_ORDEM,
+      orderBy: ORDEM_LISTA,
+      skip: (f.pagina - 1) * f.porPagina,
+      take: f.porPagina,
+    }),
+    contar(PRONTAS),
+    ...chaves.map((k) => contar(SITUACOES[k])),
+  ]);
+  return {
+    itens: await serializarOrdens(lista, visaoDe(ctx), false),
+    total,
+    pagina: f.pagina,
+    porPagina: f.porPagina,
+    contagens: { ...Object.fromEntries(chaves.map((k, i) => [k, porSituacao[i]])), prontas },
+  };
 }
 
 /** Tipo de serviço que o perfil pode escolher (igual a `podeAbrirCategoria` do front). */

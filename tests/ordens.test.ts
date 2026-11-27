@@ -218,6 +218,26 @@ describe("escopo (LGPD)", () => {
     expect(titulos((await adm().get(`/ordens?busca=%23${doA.numero}`)).body)).toEqual(["Do A"]);
   });
 
+  it("paginação no servidor: página, total e contagens por situação", async () => {
+    await cenario();
+    const r = await adm().get("/ordens?pagina=1&porPagina=2");
+    expect(r.status).toBe(200);
+    expect(r.body.itens).toHaveLength(2);
+    expect(r.body.itens[0].titulo).toBe("Do B");
+    expect(r.body).toMatchObject({ pagina: 1, porPagina: 2 });
+    const todas = (await adm().get("/ordens")).body;
+    expect(r.body.total).toBe(todas.length);
+    expect(r.body.contagens.todos).toBe(todas.length);
+    const p2 = (await adm().get("/ordens?pagina=2&porPagina=2")).body;
+    expect(p2.itens.map((o: { id: string }) => o.id)).toEqual(
+      todas.slice(2, 4).map((o: { id: string }) => o.id),
+    );
+    const urg = (await adm().get("/ordens?pagina=1&situacao=urgentes")).body;
+    expect(urg.total).toBe(urg.contagens.urgentes);
+    expect(urg.itens.every((o: { urgencia: string }) => o.urgencia === "URGENTE")).toBe(true);
+    expect((await adm().get("/ordens?pagina=0")).status).toBe(400);
+  });
+
   it("lista traz totalPropostas, menorValor e valorContratado", async () => {
     const { doA } = await cenario();
     const outro = await criarPrestador({ categoriaIds: [eletrica.id] });
