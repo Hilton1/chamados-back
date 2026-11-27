@@ -238,6 +238,18 @@ describe("escopo (LGPD)", () => {
     expect((await adm().get("/ordens?pagina=0")).status).toBe(400);
   });
 
+  it("encerradas vão para o fim, mesmo urgentes (lista e paginação)", async () => {
+    const { doB } = await cenario();
+    await prisma.ordem.update({ where: { id: doB.id }, data: { status: "CANCELADO" } });
+    const lista = (await adm().get("/ordens")).body;
+    expect(lista.at(-1).id).toBe(doB.id);
+    const p1 = (await adm().get("/ordens?pagina=1&porPagina=2")).body;
+    const p2 = (await adm().get("/ordens?pagina=2&porPagina=2")).body;
+    expect(p1.itens.map((o: { id: string }) => o.id)).not.toContain(doB.id);
+    expect(p2.itens.map((o: { id: string }) => o.id)).toEqual([doB.id]);
+    expect(p2.total).toBe(3);
+  });
+
   it("lista traz totalPropostas, menorValor e valorContratado", async () => {
     const { doA } = await cenario();
     const outro = await criarPrestador({ categoriaIds: [eletrica.id] });

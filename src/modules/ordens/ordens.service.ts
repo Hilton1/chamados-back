@@ -63,37 +63,40 @@ export async function listar(ctx: Contexto, f: FiltroOrdens) {
   const porCategoria: Prisma.OrdemWhereInput[] = f.categoriaId
     ? [{ categorias: { some: { categoriaId: f.categoriaId } } }]
     : [];
-  const situacao = SITUACOES[f.situacao ?? "todos"];
+  const filtros = [...base, ...porCategoria, SITUACOES[f.situacao ?? "todos"]];
+  // Ativas primeiro (urgentes no topo), depois as encerradas: uma urgente cancelada não fica
+  // acima do que ainda precisa de atenção.
+  const ativas: Prisma.OrdemWhereInput = { AND: [...filtros, { NOT: ENCERRADAS }] };
+  const encerradas: Prisma.OrdemWhereInput = { AND: [...filtros, ENCERRADAS] };
+  const buscar = (where: Prisma.OrdemWhereInput, skip?: number, take?: number) =>
+    take === 0
+      ? Promise.resolve([])
+      : prisma.ordem.findMany({ where, include: INCLUDE_ORDEM, orderBy: ORDEM_LISTA, skip, take });
 
   if (f.pagina === undefined) {
-    const lista = await prisma.ordem.findMany({
-      where: { AND: [...base, ...porCategoria, situacao] },
-      include: INCLUDE_ORDEM,
-      orderBy: ORDEM_LISTA,
-    });
-    return serializarOrdens(lista, visaoDe(ctx), false);
+    const [a, e] = await Promise.all([buscar(ativas), buscar(encerradas)]);
+    return serializarOrdens([...a, ...e], visaoDe(ctx), false);
   }
 
   // Página + contagens por situação (para o seletor e o resumo do cabeçalho). As contagens
   // respeitam a busca, mas não o tipo de serviço nem a situação escolhida, como a tela fazia.
-  const where: Prisma.OrdemWhereInput = { AND: [...base, ...porCategoria, situacao] };
   const contar = (extra: Prisma.OrdemWhereInput) => prisma.ordem.count({ where: { AND: [...base, extra] } });
   const chaves = Object.keys(SITUACOES) as (keyof typeof SITUACOES)[];
-  const [total, lista, prontas, ...porSituacao] = await Promise.all([
-    prisma.ordem.count({ where }),
-    prisma.ordem.findMany({
-      where,
-      include: INCLUDE_ORDEM,
-      orderBy: ORDEM_LISTA,
-      skip: (f.pagina - 1) * f.porPagina,
-      take: f.porPagina,
-    }),
+  const [totalAtivas, totalEncerradas, prontas, ...porSituacao] = await Promise.all([
+    prisma.ordem.count({ where: ativas }),
+    prisma.ordem.count({ where: encerradas }),
     contar(PRONTAS),
     ...chaves.map((k) => contar(SITUACOES[k])),
   ]);
+  const inicio = (f.pagina - 1) * f.porPagina;
+  const daAtivas = Math.max(0, Math.min(f.porPagina, totalAtivas - inicio));
+  const [a, e] = await Promise.all([
+    buscar(ativas, Math.min(inicio, totalAtivas), daAtivas),
+    buscar(encerradas, Math.max(0, inicio - totalAtivas), f.porPagina - daAtivas),
+  ]);
   return {
-    itens: await serializarOrdens(lista, visaoDe(ctx), false),
-    total,
+    itens: await serializarOrdens([...a, ...e], visaoDe(ctx), false),
+    total: totalAtivas + totalEncerradas,
     pagina: f.pagina,
     porPagina: f.porPagina,
     contagens: { ...Object.fromEntries(chaves.map((k, i) => [k, porSituacao[i]])), prontas },
